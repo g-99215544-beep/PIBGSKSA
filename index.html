@@ -947,6 +947,9 @@ function kunciKeluarga(familyId, famOverride = null) {
   // menggunakan familyId supaya keluarga berlainan tidak tersalah digabungkan.
   return ic ? `ic:${ic}` : `family:${familyId}`;
 }
+function peratusKeluargaLunas(lunas, keluarga) {
+  return keluarga ? Math.round(lunas / keluarga * 100) : 0;
+}
 function dataAnalisisAras(level) {
   const kelasSet = new Set();
   const keluargaKelas = {};
@@ -991,17 +994,17 @@ function dataAnalisisAras(level) {
     const terkumpul = bayaranKelas[nama] || 0;
     const sasaran = keluarga * FAM_TARGET;
     const lunas = keluargaAktif.filter(familyKey => keluargaLunas.has(familyKey)).length;
-    const peratus = sasaran ? Math.min(100, Math.round(terkumpul / sasaran * 100)) : 0;
+    const peratus = peratusKeluargaLunas(lunas, keluarga);
     return { nama, keluarga, dikecualikan, lunas, terkumpul, sasaran, peratus };
   }).filter(item => item.keluarga || item.dikecualikan || item.terkumpul)
-    .sort((a, b) => b.peratus - a.peratus || b.terkumpul - a.terkumpul || susunKelas(a.nama, b.nama));
+    .sort((a, b) => b.peratus - a.peratus || susunKelas(a.nama, b.nama));
 
   const terkumpul = resitDisahkan.reduce((sum, resit) => sum + Number(resit.jumlah || 0), 0);
   const keluarga = [...semuaKeluarga].filter(familyKey => !keluargaDikecualikan.has(familyKey)).length;
   const dikecualikan = semuaKeluarga.size - keluarga;
   const sasaran = keluarga * FAM_TARGET;
   const lunas = [...semuaKeluarga].filter(familyKey => !keluargaDikecualikan.has(familyKey) && keluargaLunas.has(familyKey)).length;
-  const peratus = sasaran ? Math.min(100, Math.round(terkumpul / sasaran * 100)) : 0;
+  const peratus = peratusKeluargaLunas(lunas, keluarga);
   if (level.isOverall) {
     // Paparan keseluruhan diringkaskan mengikut tahun. Butiran kelas masih
     // tersedia apabila bendahari memilih tab tahun masing-masing.
@@ -1017,7 +1020,7 @@ function dataAnalisisAras(level) {
         peratus: pecahan.peratus
       };
     }).filter(item => item.keluarga || item.dikecualikan || item.terkumpul)
-      .sort((a, b) => b.peratus - a.peratus || b.terkumpul - a.terkumpul || a.nama.localeCompare(b.nama));
+      .sort((a, b) => b.peratus - a.peratus || a.nama.localeCompare(b.nama));
   }
   return { kelas, terkumpul, sasaran, keluarga, dikecualikan, lunas, peratus };
 }
@@ -1032,11 +1035,11 @@ function renderAnalisisBendahari(levelOverride = null, printMode = false) {
 
   const ringkasan = `<section class="analysis-section">
     <div class="analysis-section-title"><span>1. Ringkasan Keseluruhan</span></div>
-    <p style="padding:0 18px 12px;font-size:12px;color:var(--text2);line-height:1.5">Keluarga lunas dikira berdasarkan bayaran keluarga melalui mana-mana kelas, termasuk bayaran yang menunggu pengesahan. Kutipan dan peratus kutipan berdasarkan resit disahkan melalui kelas atau aras ini sahaja. Keluarga yang mempunyai anak di beberapa kelas dikira sekali dalam setiap kelas, dan sekali dalam jumlah aras.</p>
+    <p style="padding:0 18px 12px;font-size:12px;color:var(--text2);line-height:1.5">Graf dan kedudukan mengikut peratus keluarga yang telah membayar penuh melalui mana-mana kelas, termasuk bayaran yang menunggu pengesahan. Kutipan ialah jumlah resit yang disahkan melalui kelas atau aras berkenaan.</p>
     <div class="analysis-overview">
       <div class="analysis-stat"><div class="analysis-stat-icon">RM</div><div class="analysis-stat-label">Jumlah Kutipan</div><div class="analysis-stat-value">${formatRMAnalisis(data.terkumpul)}</div><div class="analysis-stat-note">Wang diterima bendahari</div></div>
       <div class="analysis-stat"><div class="analysis-stat-icon">◎</div><div class="analysis-stat-label">Jumlah Sasaran</div><div class="analysis-stat-value">${formatRMAnalisis(data.sasaran)}</div><div class="analysis-stat-note">RM${FAM_TARGET} setiap keluarga</div></div>
-      <div class="analysis-stat donut-stat"><div class="analysis-stat-label">Pencapaian Kutipan</div><div class="analysis-donut" style="--pct:${data.peratus}"><strong>${data.peratus}%</strong></div><div class="analysis-stat-note">Daripada sasaran keseluruhan</div></div>
+      <div class="analysis-stat donut-stat"><div class="analysis-stat-label">Peratus Keluarga Lunas</div><div class="analysis-donut" style="--pct:${data.peratus}"><strong>${data.peratus}%</strong></div><div class="analysis-stat-note">Daripada keluarga yang perlu membayar</div></div>
       <div class="analysis-stat"><div class="analysis-stat-icon">✓</div><div class="analysis-stat-label">Keluarga Lunas</div><div class="analysis-stat-value">${data.lunas} / ${data.keluarga}</div><div class="analysis-stat-note">${data.dikecualikan ? data.dikecualikan + ' keluarga dikecualikan' : (data.keluarga ? Math.round(data.lunas / data.keluarga * 100) : 0) + '% keluarga'}</div></div>
     </div>
   </section>`;
@@ -1045,26 +1048,26 @@ function renderAnalisisBendahari(levelOverride = null, printMode = false) {
   if (data.kelas.length) {
     const rows = data.kelas.map((item, index) => `<tr>
       <td><div class="analysis-rank"><span class="analysis-medal rank-${index + 1}">${index + 1}</span><span class="analysis-class-name">${item.nama}</span></div></td>
-      <td class="analysis-money" data-label="Kutipan / Sasaran">${formatRMAnalisis(item.terkumpul)}<small>daripada ${formatRMAnalisis(item.sasaran)}</small></td>
-      <td class="analysis-family" data-label="Keluarga Lunas">${item.lunas} / ${item.keluarga}<small>${item.dikecualikan ? item.dikecualikan + ' dikecualikan' : 'keluarga'}</small></td>
-      <td class="analysis-pct" data-label="Pencapaian">${item.peratus}%</td>
+      <td class="analysis-money" data-label="Kutipan Disahkan">${formatRMAnalisis(item.terkumpul)}</td>
+      <td class="analysis-family" data-label="Keluarga Lunas">${item.lunas} / ${item.keluarga}<small>${item.keluarga - item.lunas} belum penuh${item.dikecualikan ? ' · ' + item.dikecualikan + ' dikecualikan' : ''}</small></td>
+      <td class="analysis-pct" data-label="Peratus Lunas">${item.peratus}%</td>
       <td class="analysis-bar-cell" data-label="Graf Peratus"><div class="analysis-bar-track"><div class="analysis-bar-fill" style="width:${item.peratus}%"></div></div><div class="analysis-bar-scale"><span>0%</span><span>25%</span><span>50%</span><span>75%</span><span>100%</span></div></td>
     </tr>`).join('');
     prestasi = `<div class="analysis-table-wrap"><table class="analysis-table">
-      <thead><tr><th>${labelPecahan}</th><th>Kutipan / Sasaran</th><th>Keluarga Lunas</th><th>Pencapaian</th><th>Graf Peratus</th></tr></thead>
+      <thead><tr><th>${labelPecahan}</th><th>Kutipan Disahkan</th><th>Keluarga Lunas</th><th>Peratus Lunas</th><th>Graf Peratus</th></tr></thead>
       <tbody>${rows}</tbody>
     </table></div>`;
   }
 
   const terbaik = data.kelas[0];
   const rumusanTerbaik = terbaik
-    ? `<strong>${terbaik.nama}</strong> merekodkan pencapaian tertinggi pada <strong>${terbaik.peratus}%</strong>.`
+    ? `<strong>${terbaik.nama}</strong> mencatat peratus keluarga lunas tertinggi pada <strong>${terbaik.peratus}%</strong>.`
     : 'Belum ada prestasi kelas untuk dirumuskan.';
   const rumusan = `<section class="analysis-section">
     <div class="analysis-section-title"><span>3. Rumusan Keseluruhan</span></div>
     <div class="analysis-summary-box"><div class="analysis-summary-grid">
       <div class="analysis-summary-item"><span class="analysis-check">✓</span><span>Jumlah kutipan ${skopRumusan} ialah <strong>${formatRMAnalisis(data.terkumpul)}</strong> daripada sasaran <strong>${formatRMAnalisis(data.sasaran)}</strong>.</span></div>
-      <div class="analysis-summary-item"><span class="analysis-check">✓</span><span>Peratus kutipan keseluruhan ialah <strong>${data.peratus}%</strong>.</span></div>
+      <div class="analysis-summary-item"><span class="analysis-check">✓</span><span>Peratus keluarga lunas ialah <strong>${data.peratus}%</strong>.</span></div>
       <div class="analysis-summary-item"><span class="analysis-check">✓</span><span>Seramai <strong>${data.lunas} daripada ${data.keluarga} keluarga</strong> telah melunaskan sumbangan PIBG ${level.isOverall ? 'di seluruh sekolah' : '(' + level.label + ')'}.</span></div>
       <div class="analysis-summary-item"><span class="analysis-check">✓</span><span>${rumusanTerbaik}</span></div>
     </div></div>
@@ -1075,7 +1078,7 @@ function renderAnalisisBendahari(levelOverride = null, printMode = false) {
   return `<div class="analysis-dashboard${printMode ? ' analysis-print-version' : ''}">
     <div class="analysis-hero"><div class="analysis-hero-main">
       <img class="analysis-logo" src="https://i.imgur.com/wpfWEN4.jpeg" alt="Logo SK Sri Aman">
-      <div><div class="analysis-eyebrow">PIBG SK Sri Aman</div><div class="analysis-title">Statistik Kutipan <span>Sumbangan PIBG ${new Date().getFullYear()}</span></div><div class="analysis-subtitle">${level.isOverall ? 'Keseluruhan sekolah' : level.label} · Kutipan: resit disahkan · Lunas: bayaran keluarga merentas kelas</div></div>
+      <div><div class="analysis-eyebrow">PIBG SK Sri Aman</div><div class="analysis-title">Statistik Kutipan <span>Sumbangan PIBG ${new Date().getFullYear()}</span></div><div class="analysis-subtitle">${level.isOverall ? 'Keseluruhan sekolah' : level.label} · Status bayaran keluarga dan kutipan disahkan</div></div>
     </div>${butangCetak}</div>
     ${pemilihAras}
     <div class="analysis-content">
