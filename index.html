@@ -531,7 +531,7 @@ select:focus{outline:none;border-color:var(--green)}
   <div class="stats-bar teacher-only">
     <div class="stat-item"><div class="stat-num" id="st-total">—</div><div class="stat-label">Murid</div></div>
     <div class="stat-item"><div class="stat-num green" id="st-bayar">—</div><div class="stat-label">Keluarga Lunas</div></div>
-    <div class="stat-item"><div class="stat-num red" id="st-belum">—</div><div class="stat-label">Belum Penuh</div></div>
+    <div class="stat-item"><div class="stat-num red" id="st-belum">—</div><div class="stat-label">Keluarga Belum Penuh</div></div>
     <div class="stat-item"><div class="stat-num blue" id="st-rm">—</div><div class="stat-label">Terkumpul</div></div>
   </div>
 
@@ -708,6 +708,7 @@ async function bootstrap() {
   receiptsListener = db.ref('pibgsksaapp/receipts').on('value', snap => {
     receiptsCache = snap.val() || {};
     if (isTreasurer()) renderTreasurerDashboard();
+    if (selectedKelas) renderStudentList();
   });
 }
 
@@ -951,11 +952,16 @@ function dataAnalisisAras(level) {
   const keluargaKelas = {};
   const semuaKeluarga = new Set();
   const keluargaDikecualikan = new Set();
+  const keluargaLunas = new Set();
 
   Object.entries(familiesCache).forEach(([familyId, fam]) => {
     if (!fam) return;
     const familyKey = kunciKeluarga(familyId, fam);
-    if (famStatus(fam).cls === 'dikecualikan') keluargaDikecualikan.add(familyKey);
+    // Status bayaran mengikuti keluarga di semua kelas, sama seperti senarai murid.
+    // Pengesahan bendahari hanya menentukan jumlah wang diterima di bawah.
+    const status = famStatus(fam);
+    if (status.cls === 'dikecualikan') keluargaDikecualikan.add(familyKey);
+    if (status.cls === 'lunas') keluargaLunas.add(familyKey);
     const kelasAnak = [...new Set(Object.values(fam.anak || {}).map(anak => anak && anak.kelas).filter(Boolean))]
       .filter(kelas => kelas.startsWith(level.prefix));
     kelasAnak.forEach(kelas => {
@@ -970,19 +976,11 @@ function dataAnalisisAras(level) {
     resit && resit.statusPengesahan === 'disahkan' && kelasResit(resit).startsWith(level.prefix)
   );
   const bayaranKelas = {};
-  const bayaranKeluargaKelas = {};
-  const bayaranKeluargaAras = {};
   resitDisahkan.forEach(resit => {
     const kelas = kelasResit(resit);
     const jumlah = Number(resit.jumlah || 0);
     kelasSet.add(kelas);
     bayaranKelas[kelas] = (bayaranKelas[kelas] || 0) + jumlah;
-    if (resit.familyId) {
-      const familyKey = kunciKeluarga(resit.familyId);
-      if (!bayaranKeluargaKelas[kelas]) bayaranKeluargaKelas[kelas] = {};
-      bayaranKeluargaKelas[kelas][familyKey] = (bayaranKeluargaKelas[kelas][familyKey] || 0) + jumlah;
-      bayaranKeluargaAras[familyKey] = (bayaranKeluargaAras[familyKey] || 0) + jumlah;
-    }
   });
 
   let kelas = [...kelasSet].map(nama => {
@@ -992,9 +990,7 @@ function dataAnalisisAras(level) {
     const dikecualikan = keluargaIds.size - keluarga;
     const terkumpul = bayaranKelas[nama] || 0;
     const sasaran = keluarga * FAM_TARGET;
-    const lunas = keluargaAktif.filter(familyKey =>
-      ((bayaranKeluargaKelas[nama] || {})[familyKey] || 0) >= FAM_TARGET
-    ).length;
+    const lunas = keluargaAktif.filter(familyKey => keluargaLunas.has(familyKey)).length;
     const peratus = sasaran ? Math.min(100, Math.round(terkumpul / sasaran * 100)) : 0;
     return { nama, keluarga, dikecualikan, lunas, terkumpul, sasaran, peratus };
   }).filter(item => item.keluarga || item.dikecualikan || item.terkumpul)
@@ -1004,7 +1000,7 @@ function dataAnalisisAras(level) {
   const keluarga = [...semuaKeluarga].filter(familyKey => !keluargaDikecualikan.has(familyKey)).length;
   const dikecualikan = semuaKeluarga.size - keluarga;
   const sasaran = keluarga * FAM_TARGET;
-  const lunas = [...semuaKeluarga].filter(familyKey => !keluargaDikecualikan.has(familyKey) && (bayaranKeluargaAras[familyKey] || 0) >= FAM_TARGET).length;
+  const lunas = [...semuaKeluarga].filter(familyKey => !keluargaDikecualikan.has(familyKey) && keluargaLunas.has(familyKey)).length;
   const peratus = sasaran ? Math.min(100, Math.round(terkumpul / sasaran * 100)) : 0;
   if (level.isOverall) {
     // Paparan keseluruhan diringkaskan mengikut tahun. Butiran kelas masih
@@ -1036,8 +1032,9 @@ function renderAnalisisBendahari(levelOverride = null, printMode = false) {
 
   const ringkasan = `<section class="analysis-section">
     <div class="analysis-section-title"><span>1. Ringkasan Keseluruhan</span></div>
+    <p style="padding:0 18px 12px;font-size:12px;color:var(--text2);line-height:1.5">Keluarga lunas dikira berdasarkan bayaran keluarga melalui mana-mana kelas, termasuk bayaran yang menunggu pengesahan. Kutipan dan peratus kutipan berdasarkan resit disahkan melalui kelas atau aras ini sahaja. Keluarga yang mempunyai anak di beberapa kelas dikira sekali dalam setiap kelas, dan sekali dalam jumlah aras.</p>
     <div class="analysis-overview">
-      <div class="analysis-stat"><div class="analysis-stat-icon">RM</div><div class="analysis-stat-label">Jumlah Kutipan</div><div class="analysis-stat-value">${formatRMAnalisis(data.terkumpul)}</div><div class="analysis-stat-note">Kutipan telah disahkan</div></div>
+      <div class="analysis-stat"><div class="analysis-stat-icon">RM</div><div class="analysis-stat-label">Jumlah Kutipan</div><div class="analysis-stat-value">${formatRMAnalisis(data.terkumpul)}</div><div class="analysis-stat-note">Wang diterima bendahari</div></div>
       <div class="analysis-stat"><div class="analysis-stat-icon">◎</div><div class="analysis-stat-label">Jumlah Sasaran</div><div class="analysis-stat-value">${formatRMAnalisis(data.sasaran)}</div><div class="analysis-stat-note">RM${FAM_TARGET} setiap keluarga</div></div>
       <div class="analysis-stat donut-stat"><div class="analysis-stat-label">Pencapaian Kutipan</div><div class="analysis-donut" style="--pct:${data.peratus}"><strong>${data.peratus}%</strong></div><div class="analysis-stat-note">Daripada sasaran keseluruhan</div></div>
       <div class="analysis-stat"><div class="analysis-stat-icon">✓</div><div class="analysis-stat-label">Keluarga Lunas</div><div class="analysis-stat-value">${data.lunas} / ${data.keluarga}</div><div class="analysis-stat-note">${data.dikecualikan ? data.dikecualikan + ' keluarga dikecualikan' : (data.keluarga ? Math.round(data.lunas / data.keluarga * 100) : 0) + '% keluarga'}</div></div>
@@ -1068,7 +1065,7 @@ function renderAnalisisBendahari(levelOverride = null, printMode = false) {
     <div class="analysis-summary-box"><div class="analysis-summary-grid">
       <div class="analysis-summary-item"><span class="analysis-check">✓</span><span>Jumlah kutipan ${skopRumusan} ialah <strong>${formatRMAnalisis(data.terkumpul)}</strong> daripada sasaran <strong>${formatRMAnalisis(data.sasaran)}</strong>.</span></div>
       <div class="analysis-summary-item"><span class="analysis-check">✓</span><span>Peratus kutipan keseluruhan ialah <strong>${data.peratus}%</strong>.</span></div>
-      <div class="analysis-summary-item"><span class="analysis-check">✓</span><span>Seramai <strong>${data.lunas} daripada ${data.keluarga} keluarga</strong> telah melunaskan sumbangan PIBG ${level.isOverall ? 'di seluruh sekolah' : 'melalui aras ini'}.</span></div>
+      <div class="analysis-summary-item"><span class="analysis-check">✓</span><span>Seramai <strong>${data.lunas} daripada ${data.keluarga} keluarga</strong> telah melunaskan sumbangan PIBG ${level.isOverall ? 'di seluruh sekolah' : '(' + level.label + ')'}.</span></div>
       <div class="analysis-summary-item"><span class="analysis-check">✓</span><span>${rumusanTerbaik}</span></div>
     </div></div>
   </section>`;
@@ -1078,7 +1075,7 @@ function renderAnalisisBendahari(levelOverride = null, printMode = false) {
   return `<div class="analysis-dashboard${printMode ? ' analysis-print-version' : ''}">
     <div class="analysis-hero"><div class="analysis-hero-main">
       <img class="analysis-logo" src="https://i.imgur.com/wpfWEN4.jpeg" alt="Logo SK Sri Aman">
-      <div><div class="analysis-eyebrow">PIBG SK Sri Aman</div><div class="analysis-title">Statistik Kutipan <span>Sumbangan PIBG ${new Date().getFullYear()}</span></div><div class="analysis-subtitle">${level.isOverall ? 'Keseluruhan sekolah' : level.label} · Berdasarkan transaksi yang telah disahkan bendahari</div></div>
+      <div><div class="analysis-eyebrow">PIBG SK Sri Aman</div><div class="analysis-title">Statistik Kutipan <span>Sumbangan PIBG ${new Date().getFullYear()}</span></div><div class="analysis-subtitle">${level.isOverall ? 'Keseluruhan sekolah' : level.label} · Kutipan: resit disahkan · Lunas: bayaran keluarga merentas kelas</div></div>
     </div>${butangCetak}</div>
     ${pemilihAras}
     <div class="analysis-content">
@@ -1260,13 +1257,14 @@ function renderStudentList() {
     resetStats();
     return;
   }
-  let lunasCount = 0, belumPenuh = 0, dikecualikanCount = 0;
-  list.forEach(([k]) => {
-    const fam = famOf(k); const st = famStatus(fam);
-    if (st.cls === 'lunas') lunasCount++;
-    else if (st.cls === 'dikecualikan') dikecualikanCount++;
-    else belumPenuh++;
+  // Satu keluarga hanya dikira sekali walaupun ada adik-beradik dalam kelas sama.
+  const keluargaUnik = new Map();
+  list.forEach(([key]) => {
+    const fid = studentFamily[key];
+    keluargaUnik.set(fid ? kunciKeluarga(fid) : 'student:' + key, famOf(key));
   });
+  const { lunas: lunasCount, belumPenuh, dikecualikan: dikecualikanCount } =
+    ringkasanStatusKeluargaKelas([...keluargaUnik.values()]);
   const terkumpulKelas = jumlahTerkumpulKelas(selectedKelas);
   document.getElementById('st-total').textContent = list.length;
   document.getElementById('st-bayar').textContent = lunasCount;
@@ -1559,3 +1557,4 @@ document.getElementById('admin-login-overlay').addEventListener('click', e => { 
 </script>
 </body>
 </html>
+
