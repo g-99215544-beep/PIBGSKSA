@@ -49,6 +49,8 @@ test('5C: 27 pupils, 26 families, 24 paid; 16 receipts in 5C do not mean 10 unpa
   assert.equal(a.run("dataAnalisisAras({prefix:'TAHUN 5'}).kelas[0].lunas"), 24);
   assert.equal(a.run("dataAnalisisAras({prefix:'TAHUN 5'}).keluarga"), 26);
   assert.equal(a.run("dataAnalisisAras({prefix:'TAHUN 5'}).terkumpul"), 1120);
+  assert.equal(a.run("dataAnalisisAras({prefix:'TAHUN 5'}).kelas[0].peratus"), 92);
+  assert.equal(a.run("dataAnalisisAras({prefix:'TAHUN 5'}).peratus"), 92);
 });
 
 test('family paid across classes and years, pending confirmation, partial and exemptions', () => {
@@ -87,4 +89,19 @@ test('guardian IC is normalized; families without IC stay distinct', () => {
   `);
   assert.equal(a.run("dataAnalisisAras({prefix:'TAHUN 5'}).keluarga"), 3);
   assert.equal(a.run("dataAnalisisAras({prefix:'TAHUN 5'}).lunas"), 1);
+});
+
+test('dashboard ranks by percentage of families paid, even if another class receives more money', () => {
+  const a = app(`
+    const other = 'TAHUN 5 BESTARI';
+    familiesCache = {
+      paid: {terkumpul:70, anak:{a:{kelas:selectedKelas}, b:{kelas:other}}},
+      unpaid: {terkumpul:0, anak:{c:{kelas:other}}}
+    };
+    receiptsCache = {
+      r1:{familyId:'paid', jumlah:70, kelasRekod:other, statusPengesahan:'disahkan'}
+    };
+  `);
+  assert.equal(a.run("dataAnalisisAras({prefix:'TAHUN 5'}).kelas.map(k => k.peratus).join(',')"), '100,50');
+  assert.equal(a.run("dataAnalisisAras({prefix:'TAHUN 5'}).kelas.map(k => k.terkumpul).join(',')"), '0,70');
 });
